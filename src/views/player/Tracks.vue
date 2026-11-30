@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 全部曲目：三种排序 + Genre.vue 同款无限滚动分页 */
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { usePagination } from 'alova/client'
@@ -31,6 +31,8 @@ const endReached = ref(false)
 // 请求发出时打代次标记，pageUpdated 只接受当前代次响应（含 A→B→A 场景）。
 let generation = 0
 const generations = new WeakMap<object, number>()
+// 视口补载每次进入页面只允许一次；否则 sentinel 持续可见时每页响应都会再翻一页
+let autoFillUsed = false
 
 const {
   data: pageTracks, page,
@@ -56,7 +58,8 @@ pageUpdated(res => {
   // 只信任本次响应的 total，避免 alova 共享 total 被旧响应污染
   const responseTotal = Number(res.data?.total ?? 0)
   endReached.value = incoming.length === 0 || tracks.value.length >= responseTotal
-  if (!endReached.value) {
+  if (!endReached.value && !autoFillUsed) {
+    autoFillUsed = true
     void nextTick().then(() => {
       const el = sentinel.value
       if (el && el.getBoundingClientRect().top < window.innerHeight + 200) loadMore()
@@ -75,6 +78,7 @@ onUnmounted(() => observer.disconnect())
 
 function loadMore() {
   if (loadingMore.value || endReached.value) return
+  autoFillUsed = true
   page.value++
 }
 
@@ -82,9 +86,14 @@ function resetAndReload() {
   generation++
   tracks.value = []
   endReached.value = false
+  autoFillUsed = false
   window.scrollTo({ top: 0, behavior: 'smooth' })
   void reload()   // reload 自身回到第 1 页并清缓存，不要再手动 page.value = 1
 }
+
+// 从首页「查看全部」进入时，浏览器会保留上一页的滚动位置；
+// 短页面被夹到底部会让 sentinel 立即可见，触发连锁翻页。
+onMounted(() => window.scrollTo({ top: 0, behavior: 'auto' }))
 
 function switchSort(key: Sort) {
   if (key === sort.value) return

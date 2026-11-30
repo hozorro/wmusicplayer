@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   routeParams: null as { sort?: string } | null,
   replace: vi.fn(),
   back: vi.fn(),
+  scrollTo: vi.fn(),
   urls: [] as string[],
   requests: [] as { method: { url: string }; page: number; sort: string }[],
   reload: vi.fn(),
@@ -155,7 +156,8 @@ describe('Tracks.vue', () => {
       observe(el: HTMLElement) { h.observed = el }
       disconnect() { h.observed = null }
     })
-    vi.stubGlobal('scrollTo', vi.fn())
+    h.scrollTo.mockReset()
+    vi.stubGlobal('scrollTo', h.scrollTo)
     Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
       configurable: true,
       value: () => ({
@@ -287,5 +289,25 @@ describe('Tracks.vue', () => {
     mountTracks()
     expect(h.urls[0]).toContain('sort=latest')
     expect(h.replace).toHaveBeenCalledWith('/tracks/latest')
+  })
+
+  it('挂载时回到顶部，不继承上一页的滚动位置', async () => {
+    mountTracks()
+    await nextTick()
+    expect(h.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' })
+  })
+
+  it('sentinel 持续可见时只自动续载一页，不连续翻页', async () => {
+    h.rectTop = 0
+    mountTracks()
+    deliver(h.requests[0].method, [track(1, 'A')], 5)
+    await nextTick()
+    await nextTick()
+    expect(h.urls).toHaveLength(2)
+
+    deliver(h.requests[1].method, [track(2, 'B')], 5)
+    await nextTick()
+    await nextTick()
+    expect(h.urls).toHaveLength(2)
   })
 })
